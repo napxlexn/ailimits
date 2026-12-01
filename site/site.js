@@ -457,6 +457,61 @@ if (reduced) {
   refitOn(() => { refitFams(); setFam(0); });
 }
 
+/* ════ the scroll as the pinned scenes see it ════
+   Safari on an iPhone hands the page its scroll position about ten times a
+   second, in steps of 100-265px, for as long as its toolbar is sliding in or
+   out; the rest of the time, once a frame. Measured on a real iPhone: every
+   slide of the toolbar, half a second of readings 100ms apart. A scene drawn
+   straight from each reading stood still for a tenth of a second and then
+   leapt, five times over — and 01 and 04 fill the screen, so the whole page
+   seemed to shake. Chrome reads once a frame, so nothing of it shows there.
+   So the step a reading brings after a frame that had none is no longer
+   drawn at once: the scene owes it, and pays it off evenly over the time
+   the reading took to come (a tenth of a second while Safari holds them
+   back). A reading the very next frame is drawn as it stands, which is
+   every reading everywhere else, so nothing changes there however long a
+   frame takes, and anything still owed goes on being paid at its own pace
+   beside it. A reading after a pause of a quarter second is drawn as it
+   stands too. `read` gives the scroll offset to draw, or null to leave the
+   scene alone; the returned function takes a reading, `true` draws it at
+   once. */
+function scrollGlide(read, draw) {
+  let latest = null, last = 0, raf = 0, debts = [];
+  /* whether a frame went by with no scroll event: looked at in the frame
+     after each reading, before that frame's own reading is taken */
+  let heard = false, missed = false, looking = 0;
+  addEventListener("scroll", () => { heard = true; }, { passive: true });
+  const owed = (t) => {
+    debts = debts.filter((d) => t < d.t0 + d.span);
+    return debts.reduce((s, d) => s + d.amount * (1 - (t - d.t0) / d.span), 0);
+  };
+  const step = () => {
+    raf = 0;
+    const o = owed(performance.now());
+    draw(latest - o);
+    if (debts.length) raf = requestAnimationFrame(step);
+  };
+  return (now) => {
+    const y = read();
+    if (y == null) return;
+    const t = performance.now(), gap = t - last, sparse = missed;
+    last = t; heard = false; missed = false;
+    const id = ++looking;
+    requestAnimationFrame(() => { if (id === looking && !heard) missed = true; });
+    if (now === true || latest === null || gap > 250) {
+      debts = [];
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      latest = y;
+      return draw(y);
+    }
+    if (sparse && y !== latest) debts.push({ amount: y - latest, t0: t, span: Math.min(130, gap) });
+    latest = y;
+    const o = owed(t);
+    draw(latest - o);
+    if (debts.length && !raf) raf = requestAnimationFrame(step);
+  };
+}
+
 /* ════ 01 shapes: the scrub reads the scroll itself ════
    It used to hang off ScrollTrigger's update cycle, which runs on gsap's
    ticker: whenever that stalls — a refresh that moves progress without firing
@@ -472,13 +527,16 @@ if (reduced) {
        made the scrub jump at the fold */
     const pin = sec.querySelector(".pin");
     let queued = false;
-    const draw = () => {
-      queued = false;
+    const glide = scrollGlide(() => -sec.getBoundingClientRect().top, (y) => {
       const span = sec.offsetHeight - (pin ? pin.offsetHeight : innerHeight);
       if (span <= 0) return shapeProgress(0);
-      shapeProgress(Math.min(1, Math.max(0, -sec.getBoundingClientRect().top / span)));
+      shapeProgress(Math.min(1, Math.max(0, y / span)));
+    });
+    const ask = () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; glide(); });
     };
-    const ask = () => { if (!queued) { queued = true; requestAnimationFrame(draw); } };
     addEventListener("scroll", ask, { passive: true });
     refitOn(() => { refitFams(); ask(); });
     addEventListener("load", ask);
@@ -1002,19 +1060,21 @@ if (!reduced) setInterval(() => { honI = (honI + 1) % HON_STATES.length; honRend
       const off = SCRUB.getBoundingClientRect().left;
       SCRUB.style.marginLeft = (-off) + "px";
     }
-    let lastY = scrollY, fast = false;
-    function paint() {
+    /* y is how far the scrub has gone up past the window's top, as the glide
+       hands it over (scrollGlide); without one, the scene is drawn again
+       where it stands */
+    let lastY = null, fast = false;
+    function paint(y = lastY) {
       /* travelling: leave the scene as it is and cut it once, on arrival */
-      if (document.documentElement.dataset.jump) return;
-      const dy = Math.abs(scrollY - lastY);
-      lastY = scrollY;
+      if (document.documentElement.dataset.jump || y == null) return;
+      const dy = lastY == null ? 0 : Math.abs(y - lastY);
+      lastY = y;
       fast = dy > innerHeight * 0.12;
       if (!fast && settle) { clearTimeout(settle); settle = 0; }
-      const r = SCRUB.getBoundingClientRect();
-      const denom = Math.max(1, r.height - stage.offsetHeight);
-      const pinned = Math.min(1, Math.max(0, -r.top / denom));
+      const denom = Math.max(1, SCRUB.getBoundingClientRect().height - stage.offsetHeight);
+      const pinned = Math.min(1, Math.max(0, y / denom));
       pinnedAt = pinned;
-      const after = Math.min(1, Math.max(0, (-r.top - denom) / (stage.offsetHeight * 0.38)));
+      const after = Math.min(1, Math.max(0, (y - denom) / (stage.offsetHeight * 0.38)));
       const eInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
       fill = ease(seg(pinned, 0.02, 0.5));
       tipOut = eInOut(seg(pinned, 0.50, 0.62));
@@ -1031,20 +1091,24 @@ if (!reduced) setInterval(() => { honI = (honI + 1) % HON_STATES.length; honRend
        pass several times over per frame. Now: only while the scene is near the
        viewport, and at most once per frame. */
     let queued = false, live = false, settle = 0;
+    const glide = scrollGlide(() => (document.documentElement.dataset.jump ? null
+      : -SCRUB.getBoundingClientRect().top), paint);
     function onScroll() {
       if (!live || queued) return;
       queued = true;
-      requestAnimationFrame(() => { queued = false; paint(); });
+      requestAnimationFrame(() => { queued = false; glide(); });
     }
     addEventListener("scroll", onScroll, { passive: true });
-    addEventListener("resize", () => { measure(); bleed(); paint(); });
+    /* not drawn at once: Safari's toolbar resizes the window at both ends of
+       its slide, which is exactly when the readings are being glided */
+    addEventListener("resize", () => { measure(); bleed(); glide(); });
     new IntersectionObserver((es) => {
       live = es[0].isIntersecting;
-      if (live) paint();
+      if (live) glide(true);
     }, { rootMargin: "300px" }).observe(SCRUB);
     bleed();
     measure();
-    paint();
+    glide(true);
   }
 }
 
