@@ -466,10 +466,15 @@ if (reduced) {
 {
   const sec = document.getElementById("shapes");
   if (sec && !reduced) {
+    /* the span is the pin's own: the section is pinned for its height less
+       the pin's, and innerHeight is not the pin's height on a phone — it
+       grows when the toolbar folds away while the svh pin does not, which
+       made the scrub jump at the fold */
+    const pin = sec.querySelector(".pin");
     let queued = false;
     const draw = () => {
       queued = false;
-      const span = sec.offsetHeight - innerHeight;
+      const span = sec.offsetHeight - (pin ? pin.offsetHeight : innerHeight);
       if (span <= 0) return shapeProgress(0);
       shapeProgress(Math.min(1, Math.max(0, -sec.getBoundingClientRect().top / span)));
     };

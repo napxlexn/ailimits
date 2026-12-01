@@ -416,9 +416,15 @@ html[data-jump] .tb-stage { visibility: hidden; }
 
 @media (max-width: 900px) {
   /* the scene stays; it is the scale that changes (see SCALE in site.js).
-     svh, not vh: a pinned stage must not resize when the address bar slides */
+     svh, not vh or dvh: a pinned stage must not resize when the address bar
+     slides. As dvh it grew with the toolbar folding away mid-scroll, and the
+     scene reads the stage's height twice — the scrub's length over it, and the
+     room the stack is centred in — so the stack sank 33px and came back and
+     the fill skipped ahead (Safari, over the fold); in one frame, 36px and a
+     tenth of the scrub (Chrome). With the toolbar folded the scene now stands
+     in the toolbar-out screen, and the strip under it is the page's own. */
   .tb-scrub { height: 175svh; }
-  .tb-stage { height: 100svh; height: 100dvh; }
+  .tb-stage { height: 100svh; }
   /* the stage is pinned, so this offset holds for the entire scroll — 5vh put
      the tag behind the fixed bar and kept it there */
   .tb-head { top: max(9.5vh, 78px); }
@@ -685,7 +691,10 @@ footer a { color: var(--ink-2); }
   /* the top padding is what holds 01 clear of the fixed bar once the stage is
      pinned; it is also the run of nothing the reader crosses to get here, so
      it is cut to the bar plus a line of air and no more */
-  .pin { grid-template-columns: 1fr; padding: max(8vh, 73px) 22px 3vh; height: 100svh; height: 100dvh;
+  /* svh, not dvh, for the reason given at .tb-stage: the column is fitted to
+     the pin's height, so a dvh pin re-fitted the widget 48px smaller or larger
+     in one frame whenever the toolbar folded away or came back */
+  .pin { grid-template-columns: 1fr; padding: max(8vh, 73px) 22px 3vh; height: 100svh;
     /* safe, not plain, centring: on a short screen the stack is taller than the
        room it has, and plain centring pushes the heading up under the fixed bar
        instead of letting the padding hold it */
