@@ -77,13 +77,15 @@ html.js.wall-in .wall, html.js.wall-in .rings-bg { opacity: 1; transition: opaci
    window and the backing store scales inside it. */
 .fx-tokens { position: fixed; inset: 0; width: 100%; height: 100%;
   z-index: 2; pointer-events: none; display: block; }
-/* Whatever hangs past the window on purpose (03's ghost figure, 01's
-   satellite at about 1000 px) is cut at main's edge, which is the window's:
-   it was out of sight anyway, and the document no longer grows wider than
-   the window, so no touch screen can pan the page sideways onto a strip the
-   fixed acrylic does not cover. clip, not hidden: no scroll container, so
-   sticky scenes and pins work as before. */
-main { position: relative; z-index: 3; overflow-x: clip; }
+/* main never clips. Safari on iOS holds a sticky box in place by itself
+   only while no ancestor clips (overflow other than visible, clip included);
+   under main's overflow-x: clip (09db29c) the page's script put 01 and 04
+   back a frame late, and both shook against the scroll on an iPhone. What
+   hangs past the window on purpose is cut where it hangs instead: 03's ghost
+   figure at .telemetry, on the screens it reaches past (01's satellites are
+   inside the pin, which clips itself). design/overhang-check.js holds both
+   rules. */
+main { position: relative; z-index: 3; }
 @media (min-width: 1181px) { main { padding-right: 132px; } }
 .grain-top { position: fixed; inset: -60px; z-index: 40; pointer-events: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
@@ -300,6 +302,13 @@ main { position: relative; z-index: 3; overflow-x: clip; }
 
 /* 03 telemetry */
 .telemetry { position: relative; padding: 15vh 30px; max-width: 1240px; margin: 0 auto; }
+/* The ghost figure hangs past the window only up to 1180px (measured, touch
+   screens 932-1180 wide), where this section is the window's full width and
+   main has no rail padding: cut here, it is cut exactly where main cut it.
+   Wider, the section is narrower than the window and the part of the figure
+   beside it is meant to show. clip, not hidden: no scroll container, and
+   nothing pinned lives in here (see main). */
+@media (max-width: 1180px) { .telemetry { overflow-x: clip; } }
 .telemetry .ghost b { font-weight: inherit; font-variant-numeric: tabular-nums; }
 .telemetry .ghost { position: absolute; right: -3vw; top: 4vh; z-index: -1;
   font-family: var(--font-display); font-weight: 700; letter-spacing: -0.04em;
